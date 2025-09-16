@@ -1,0 +1,115 @@
+import numpy as np
+
+class AntColonyScheduler:
+    def __init__(self, jobs, machines, n_ants=10, n_iterations=100, alpha=1, beta=2, evaporation_rate=0.5, q=1):
+        """
+        jobs: list of job processing times
+        machines: number of identical machines
+        n_ants: number of ants in each iteration
+        n_iterations: total iterations
+        alpha: pheromone importance
+        beta: heuristic importance
+        evaporation_rate: pheromone evaporation rate per iteration
+        q: pheromone deposit factor
+        """
+        self.jobs = jobs
+        self.machines = machines
+        self.n_ants = n_ants
+        self.n_iterations = n_iterations
+        self.alpha = alpha
+        self.beta = beta
+        self.evaporation_rate = evaporation_rate
+        self.q = q
+        
+        self.n_jobs = len(jobs)
+        
+        # Initialize pheromone matrix: each job to machine pheromone value
+        # Size: jobs x machines
+        self.pheromone = np.ones((self.n_jobs, self.machines))
+        
+        # Heuristic information: inverse of job processing time (prefer shorter jobs first)
+        self.heuristic = np.array([1.0 / p for p in jobs])
+
+    def _assign_jobs(self):
+        """
+        Each ant assigns jobs to machines probabilistically based on pheromone and heuristic info.
+        Returns a schedule: list of machines where each machine has a list of jobs assigned.
+        """
+        schedule = [[] for _ in range(self.machines)]
+        
+        for job in range(self.n_jobs):
+            # Calculate probability for assigning current job to each machine
+            pheromone_powered = self.pheromone[job] ** self.alpha
+            heuristic_powered = np.array([self.heuristic[job]] * self.machines) ** self.beta
+            
+            probabilities = pheromone_powered * heuristic_powered
+            probabilities /= probabilities.sum()
+            
+            # Choose machine based on probabilities
+            machine = np.random.choice(range(self.machines), p=probabilities)
+            schedule[machine].append(job)
+        
+        return schedule
+
+    def _calculate_makespan(self, schedule):
+        """
+        Calculate the makespan (max total processing time among machines).
+        """
+        times = []
+        for machine_jobs in schedule:
+            total_time = sum(self.jobs[job] for job in machine_jobs)
+            times.append(total_time)
+        return max(times)
+    
+    def _update_pheromone(self, all_schedules, all_makespans):
+        """
+        Update pheromone matrix with evaporation and deposition.
+        """
+        # Evaporation
+        self.pheromone *= (1 - self.evaporation_rate)
+        
+        # Deposit pheromone proportional to quality (inverse makespan)
+        for schedule, makespan in zip(all_schedules, all_makespans):
+            deposit = self.q / makespan
+            for machine_idx, jobs_in_machine in enumerate(schedule):
+                for job in jobs_in_machine:
+                    self.pheromone[job][machine_idx] += deposit
+
+    def run(self):
+        best_schedule = None
+        best_makespan = float('inf')
+        
+        for iteration in range(self.n_iterations):
+            all_schedules = []
+            all_makespans = []
+            
+            for _ in range(self.n_ants):
+                schedule = self._assign_jobs()
+                makespan = self._calculate_makespan(schedule)
+                
+                all_schedules.append(schedule)
+                all_makespans.append(makespan)
+                
+                if makespan < best_makespan:
+                    best_makespan = makespan
+                    best_schedule = schedule
+            
+            self._update_pheromone(all_schedules, all_makespans)
+            
+            if (iteration+1)%10==0:
+                print(f"Iteration {iteration + 1}: Best Makespan = {best_makespan}")
+        
+        return best_schedule, best_makespan
+
+
+# Example usage
+jobs = [2, 14, 4, 16, 6, 5, 3, 7]
+machines = 3
+
+scheduler = AntColonyScheduler(jobs, machines, n_ants=20, n_iterations=50)
+best_schedule, best_makespan = scheduler.run()
+
+print("\nBest schedule found:")
+for i, machine_jobs in enumerate(best_schedule):
+    print(f"Machine {i + 1}: Jobs {machine_jobs}, Total time: {sum(jobs[job] for job in machine_jobs)}")
+print(f"Best makespan: {best_makespan}")
